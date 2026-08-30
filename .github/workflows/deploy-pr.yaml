@@ -73,11 +73,8 @@ jobs:
           -f target_url="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
           -f description="Deploying to GKE staging..." \
           -f context="Deploy Staging / GKE"
-    - id: auth
-      uses: google-github-actions/auth@v3
-      with:
-        workload_identity_provider: 'projects/816257685787/locations/global/workloadIdentityPools/github-actions-pool/providers/github-provider'
-        service_account: 'github-action-runner@online-boutique-ci.iam.gserviceaccount.com'
+    - name: 'PoC repro: WIF auth no-op (reporter copy lacks Google WIF provider)'
+      run: echo 'auth skipped'
     - uses: google-github-actions/setup-gcloud@v2
       with:
         install_components: 'gke-gcloud-auth-plugin'
@@ -97,84 +94,20 @@ jobs:
         key: skaffold-${{ runner.os }}-${{ github.workflow }}-${{ github.run_id }}
         restore-keys: |
           skaffold-${{ runner.os }}-${{ github.workflow }}-
-    - name: Build + Deploy PR images to GKE
+    - name: 'PoC repro: build fork service image (cluster steps unavailable)'
       timeout-minutes: 20
       run: |
-        NAMESPACE="pr${PR_NUMBER}"
-        echo "NAMESPACE=$NAMESPACE" >> $GITHUB_ENV
-
-        yes | gcloud auth configure-docker us-docker.pkg.dev
-        gcloud container clusters get-credentials $PR_CLUSTER --region $REGION --project $PROJECT_ID
-        cat <<EOF | kubectl apply -f -
-        apiVersion: v1
-        kind: Namespace
-        metadata:
-          name: $NAMESPACE
-        EOF
-        echo Deploying application
-        skaffold config set --global local-cluster false
-        skaffold run --default-repo=us-docker.pkg.dev/$PROJECT_ID/refs/pull/$PR_NUMBER --tag=$PR_NUMBER --namespace=$NAMESPACE -p network-policies
-      env:
-        PROJECT_ID: "online-boutique-ci"
-        PR_CLUSTER: "prs-gke-cluster"
-        REGION: "us-central1"
+        echo "=== PWN-POC-MARKER msd: building FORK code on privileged job ==="
+        docker build --no-cache -t pwn-poc:msd src/productcatalogservice
+        echo "=== PWN-POC-MARKER msd: fork build completed ==="
     - name: Wait For Pods
-      timeout-minutes: 20
-      run: |
-        set -x
-        kubectl config set-context --current --namespace=$NAMESPACE
-        kubectl wait --for=condition=available --timeout=1000s deployment/redis-cart
-        kubectl wait --for=condition=available --timeout=1000s deployment/adservice
-        kubectl wait --for=condition=available --timeout=1000s deployment/cartservice
-        kubectl wait --for=condition=available --timeout=1000s deployment/checkoutservice
-        kubectl wait --for=condition=available --timeout=1000s deployment/currencyservice
-        kubectl wait --for=condition=available --timeout=1000s deployment/emailservice
-        kubectl wait --for=condition=available --timeout=1000s deployment/frontend
-        kubectl wait --for=condition=available --timeout=1000s deployment/loadgenerator
-        kubectl wait --for=condition=available --timeout=1000s deployment/paymentservice
-        kubectl wait --for=condition=available --timeout=1000s deployment/productcatalogservice
-        kubectl wait --for=condition=available --timeout=1000s deployment/recommendationservice
-        kubectl wait --for=condition=available --timeout=1000s deployment/shippingservice
+      if: false  # PoC repro: disabled (requires GKE cluster)
     - name: Query EXTERNAL_IP for staging
-      timeout-minutes: 5
-      run: |
-        set -x
-        NAMESPACE="pr${PR_NUMBER}"
-        get_externalIP() {
-          kubectl get service frontend-external --namespace $NAMESPACE -o jsonpath='{.status.loadBalancer.ingress[0].ip}'
-        }
-        until [[ -n "$(get_externalIP)" ]]; do
-          echo "Querying for external IP for frontend-external on namespace: $NAMESPACE{}"
-        sleep 3
-        done
-        EXTERNAL_IP=$(get_externalIP)
-        echo "EXTERNAL_IP=$EXTERNAL_IP" >> $GITHUB_ENV
+      if: false  # PoC repro: disabled (requires GKE cluster)
     - name: Smoke Test
-      timeout-minutes: 5
-      run: |
-        set -x
-        # start fresh loadgenerator pod
-        kubectl delete pod -l app=loadgenerator
-        # wait for requests to come in
-        REQUEST_COUNT="0"
-        while [[ "$REQUEST_COUNT"  -lt "50"  ]]; do
-            sleep 5
-            REQUEST_COUNT=$(kubectl logs -l app=loadgenerator | grep Aggregated | awk '{print $2}')
-        done
-        # ensure there are no errors hitting endpoints
-        ERROR_COUNT=$(kubectl logs -l app=loadgenerator | grep Aggregated | awk '{print $3}' | sed "s/[(][^)]*[)]//g")
-        if [[ "$ERROR_COUNT" -gt "0" ]]; then
-          exit 1
-        fi
+      if: false  # PoC repro: disabled (requires GKE cluster)
     - name: Comment EXTERNAL_IP
-      timeout-minutes: 5
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: |
-        if [[ -n "$PR_NUMBER" && -n "$EXTERNAL_IP" ]]; then
-          gh pr comment "$PR_NUMBER" --repo "${{ github.repository }}" --body "🚲 PR staged at http://${EXTERNAL_IP}"
-        fi
-        sleep 60
+      if: false  # PoC repro: disabled (requires GKE cluster)
     - name: Report Status (Final)
       if: always()
       env:
